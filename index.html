@@ -1,14 +1,573 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="ko">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hello World</title>
-  <link href='/style.css' rel='stylesheet'>
+  <title>즉흥 스토리 이어쓰기</title>
+  <style>
+    /* ── 기본 리셋 ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', 'Noto Sans KR', sans-serif;
+      background: #f0f2f5;
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+    }
+
+    /* ── 앱 컨테이너 ── */
+    #app {
+      width: 100%;
+      max-width: 480px;
+      min-height: 100vh;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 0 24px rgba(0,0,0,0.09);
+    }
+
+    /* ── 헤더 ── */
+    #header {
+      padding: 18px 20px 14px;
+      background: var(--theme, #6c3fc5);
+      color: #fff;
+      transition: background 0.4s;
+    }
+    #header h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.3px; }
+    #header p  { font-size: 0.76rem; opacity: 0.82; margin-top: 3px; }
+
+    /* ── 장르 선택 ── */
+    #genre-area {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid #eee;
+    }
+    #genre-area label {
+      font-size: 0.73rem;
+      color: #999;
+      display: block;
+      margin-bottom: 7px;
+    }
+    #genre-buttons {
+      display: flex;
+      gap: 7px;
+    }
+    .genre-btn {
+      flex: 1;
+      padding: 8px 2px;
+      border: 2px solid #e0e0e0;
+      border-radius: 20px;
+      background: #fff;
+      cursor: pointer;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #666;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .genre-btn:hover:not(.active) { background: #f5f5f5; }
+    /* 장르별 활성 버튼 색상 — data-genre attribute로 직접 지정 */
+    .genre-btn[data-genre="fantasy"].active { background: #6c3fc5; }
+    .genre-btn[data-genre="romance"].active { background: #e05a8a; }
+    .genre-btn[data-genre="horror"].active  { background: #1a1a1a; }
+    .genre-btn[data-genre="sf"].active      { background: #1565c0; }
+    .genre-btn.active {
+      color: #fff;
+      border-color: transparent;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    }
+
+    /* ── 채팅 영역 ── */
+    #chat-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scroll-behavior: smooth;
+    }
+
+    /* ── 빈 상태 안내 ── */
+    #empty-state {
+      margin: auto;
+      text-align: center;
+      color: #c0c0c0;
+      font-size: 0.87rem;
+      line-height: 1.8;
+      padding: 40px 24px;
+    }
+    #empty-state .icon { font-size: 2.6rem; margin-bottom: 10px; }
+
+    /* ── 말풍선 행 ── */
+    .bubble-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+    }
+    .bubble-row.user { justify-content: flex-end; }
+    .bubble-row.ai   { justify-content: flex-start; }
+
+    /* ── 말풍선 ── */
+    .bubble {
+      max-width: 78%;
+      padding: 11px 14px;
+      border-radius: 18px;
+      font-size: 0.9rem;
+      line-height: 1.65;
+      word-break: keep-all;
+      animation: popIn 0.18s ease;
+    }
+    @keyframes popIn {
+      from { transform: scale(0.88); opacity: 0; }
+      to   { transform: scale(1);    opacity: 1; }
+    }
+
+    /* 사용자 — 오른쪽 파란색(테마색) */
+    .bubble.user {
+      background: var(--theme, #6c3fc5);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+
+    /* AI — 왼쪽 회색 */
+    .bubble.ai {
+      background: #f1f1f4;
+      color: #222;
+      border-bottom-left-radius: 4px;
+    }
+
+    /* AI 아바타 */
+    .ai-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--theme, #6c3fc5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1rem;
+      flex-shrink: 0;
+      transition: background 0.4s;
+    }
+
+    /* ── 로딩 말풍선 ── */
+    .bubble.loading {
+      color: #999;
+      font-size: 0.82rem;
+      font-style: italic;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dots span {
+      display: inline-block;
+      width: 5px; height: 5px;
+      border-radius: 50%;
+      background: #bbb;
+      animation: bounce 1.1s infinite ease-in-out;
+    }
+    .dots span:nth-child(2) { animation-delay: 0.2s; }
+    .dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); }
+      40%           { transform: translateY(-5px); }
+    }
+
+    /* ── 입력 영역 ── */
+    #input-area {
+      padding: 10px 12px 14px;
+      border-top: 1px solid #eee;
+      background: #fff;
+    }
+    #input-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    #user-input {
+      flex: 1;
+      resize: none;
+      border: 1.5px solid #ddd;
+      border-radius: 22px;
+      padding: 10px 16px;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      outline: none;
+      font-family: inherit;
+      min-height: 44px;
+      max-height: 120px;
+      overflow-y: auto;
+      transition: border-color 0.2s;
+    }
+    #user-input:focus   { border-color: var(--theme, #6c3fc5); }
+    #user-input:disabled { background: #f8f8f8; color: #aaa; }
+
+    #send-btn {
+      width: 44px; height: 44px;
+      border-radius: 50%;
+      border: none;
+      background: var(--theme, #6c3fc5);
+      color: #fff;
+      font-size: 1.1rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.4s, opacity 0.2s, transform 0.1s;
+    }
+    #send-btn:hover:not(:disabled)  { opacity: 0.86; }
+    #send-btn:active:not(:disabled) { transform: scale(0.92); }
+    #send-btn:disabled              { opacity: 0.38; cursor: not-allowed; }
+
+    /* ── 새 이야기 버튼 ── */
+    #new-story-btn {
+      display: block;
+      width: 100%;
+      margin-top: 8px;
+      padding: 8px;
+      border: 1.5px solid #e0e0e0;
+      border-radius: 10px;
+      background: #fff;
+      font-size: 0.78rem;
+      color: #999;
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s;
+    }
+    #new-story-btn:hover { border-color: var(--theme, #6c3fc5); color: var(--theme, #6c3fc5); }
+
+    /* ── 에러 토스트 ── */
+    #toast {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #333;
+      color: #fff;
+      padding: 9px 18px;
+      border-radius: 20px;
+      font-size: 0.82rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s, transform 0.3s;
+      white-space: nowrap;
+      max-width: 90vw;
+      text-align: center;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
 </head>
 <body>
-  <h1>Hello, world!</h1>
-  <button onclick="console.log('hello');">Press me</button>
-  <script defer type="text/javascript" src="/main.js"></script>
+
+<div id="app">
+
+  <!-- 헤더 -->
+  <div id="header">
+    <h1>✨ 즉흥 스토리 이어쓰기</h1>
+    <p id="genre-label">장르: 🔮 판타지</p>
+  </div>
+
+  <!-- 장르 선택 버튼 -->
+  <div id="genre-area">
+    <label>장르 선택</label>
+    <div id="genre-buttons">
+      <button class="genre-btn active" data-genre="fantasy">🔮 판타지</button>
+      <button class="genre-btn"        data-genre="romance">💗 로맨스</button>
+      <button class="genre-btn"        data-genre="horror" >☠️ 공포</button>
+      <button class="genre-btn"        data-genre="sf"     >🚀 SF</button>
+    </div>
+  </div>
+
+  <!-- 채팅 말풍선 영역 -->
+  <div id="chat-area">
+    <div id="empty-state">
+      <div class="icon">📖</div>
+      장르를 선택하고<br>첫 문장을 입력해<br>이야기를 시작해보세요!
+    </div>
+  </div>
+
+  <!-- 입력 영역 -->
+  <div id="input-area">
+    <div id="input-row">
+      <textarea id="user-input" placeholder="첫 문장을 입력하세요..." rows="1"></textarea>
+      <button id="send-btn" title="전송">➤</button>
+    </div>
+    <button id="new-story-btn">🔄 새 이야기 시작하기</button>
+  </div>
+
+</div>
+
+<!-- 에러 토스트 -->
+<div id="toast"></div>
+
+<script>
+  /* ────────────────────────────────
+     API 설정
+  ──────────────────────────────── */
+  const API_KEY = "VvCnAMVFVaV120Eg2tzeKgrrs3a84A2T";
+  const API_URL = "https://factchat-cloud.mindlogic.ai/v1/gateway/chat/completions";
+  const MODEL   = "claude-sonnet-4-6";
+
+  /* ────────────────────────────────
+     장르 정의
+  ──────────────────────────────── */
+  const GENRES = {
+    fantasy: { label: "판타지", emoji: "🔮", color: "#6c3fc5", keyword: "판타지 (마법, 용, 이세계, 모험)" },
+    romance: { label: "로맨스", emoji: "💗", color: "#e05a8a", keyword: "로맨스 (설렘, 두근거림, 감성적 서사)" },
+    horror:  { label: "공포",   emoji: "☠️", color: "#1a1a1a", keyword: "공포 (긴장감, 불안, 서스펜스, 공포 분위기)" },
+    sf:      { label: "SF",     emoji: "🚀", color: "#1565c0", keyword: "SF (우주, 미래 기술, 과학, 디스토피아)" },
+  };
+
+  /* ────────────────────────────────
+     앱 상태
+  ──────────────────────────────── */
+  let currentGenre   = "fantasy"; // 현재 선택 장르
+  let conversHistory = [];         // 대화 히스토리 (system 프롬프트 제외)
+  let isLoading      = false;      // AI 응답 대기 여부
+
+  /* ────────────────────────────────
+     DOM 참조
+  ──────────────────────────────── */
+  const chatArea    = document.getElementById("chat-area");
+  const userInput   = document.getElementById("user-input");
+  const sendBtn     = document.getElementById("send-btn");
+  const newStoryBtn = document.getElementById("new-story-btn");
+  const genreLabel  = document.getElementById("genre-label");
+  const emptyState  = document.getElementById("empty-state");
+  const toastEl     = document.getElementById("toast");
+  const genreBtns   = document.querySelectorAll(".genre-btn");
+
+  /* ────────────────────────────────
+     초기 테마 적용
+  ──────────────────────────────── */
+  applyTheme("fantasy");
+
+  /* ────────────────────────────────
+     장르 버튼 클릭
+  ──────────────────────────────── */
+  genreBtns.forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (isLoading) return;
+      currentGenre = btn.dataset.genre;
+      applyTheme(currentGenre);
+      genreBtns.forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      resetStory();
+    });
+  });
+
+  /* ────────────────────────────────
+     테마 색상 적용
+  ──────────────────────────────── */
+  function applyTheme(genre) {
+    const g = GENRES[genre];
+    document.documentElement.style.setProperty("--theme", g.color);
+    genreLabel.textContent = `장르: ${g.emoji} ${g.label}`;
+  }
+
+  /* ────────────────────────────────
+     이야기 초기화
+  ──────────────────────────────── */
+  function resetStory() {
+    conversHistory = [];
+    // emptyState는 그대로 두고 말풍선 행만 제거
+    chatArea.querySelectorAll(".bubble-row").forEach(row => row.remove());
+    emptyState.style.display = "block";
+    userInput.value = "";
+    userInput.style.height = "auto";
+    userInput.placeholder = "첫 문장을 입력하세요...";
+    setInputEnabled(true);
+  }
+
+  /* ────────────────────────────────
+     새 이야기 버튼
+  ──────────────────────────────── */
+  newStoryBtn.addEventListener("click", () => {
+    if (isLoading) return;
+    resetStory();
+  });
+
+  /* ────────────────────────────────
+     입력창 활성/비활성 전환
+  ──────────────────────────────── */
+  function setInputEnabled(enabled) {
+    userInput.disabled = !enabled;
+    sendBtn.disabled   = !enabled;
+    isLoading          = !enabled;
+    if (enabled) userInput.focus();
+  }
+
+  /* ────────────────────────────────
+     textarea 자동 높이 조절
+  ──────────────────────────────── */
+  userInput.addEventListener("input", () => {
+    userInput.style.height = "auto";
+    userInput.style.height = Math.min(userInput.scrollHeight, 120) + "px";
+  });
+
+  /* ────────────────────────────────
+     Enter = 전송 / Shift+Enter = 줄바꿈
+  ──────────────────────────────── */
+  userInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  });
+
+  sendBtn.addEventListener("click", handleSend);
+
+  /* ────────────────────────────────
+     전송 처리
+  ──────────────────────────────── */
+  async function handleSend() {
+    const text = userInput.value.trim();
+    if (!text || isLoading) return;
+
+    // 빈 상태 숨기기
+    emptyState.style.display = "none";
+
+    // 사용자 말풍선 추가 및 히스토리 기록
+    addBubble("user", text);
+    conversHistory.push({ role: "user", content: text });
+
+    // 입력창 초기화 및 비활성화
+    userInput.value = "";
+    userInput.style.height = "auto";
+    userInput.placeholder = "AI가 이야기를 이어 쓰고 있어요...";
+    setInputEnabled(false);
+
+    // 로딩 말풍선 표시
+    const loadingRow = addLoadingBubble();
+
+    try {
+      const aiText = await callAPI();
+      loadingRow.remove();
+
+      // AI 응답 추가
+      addBubble("ai", aiText);
+      conversHistory.push({ role: "assistant", content: aiText });
+
+      userInput.placeholder = "이야기를 이어 써보세요...";
+      setInputEnabled(true);
+    } catch (err) {
+      loadingRow.remove();
+      showToast("⚠️ " + err.message);
+      userInput.placeholder = "다시 시도해보세요...";
+      setInputEnabled(true);
+    }
+  }
+
+  /* ────────────────────────────────
+     API 호출
+  ──────────────────────────────── */
+  async function callAPI() {
+    const { keyword } = GENRES[currentGenre];
+
+    // 시스템 프롬프트에 장르 정보 포함
+    const systemPrompt =
+      `당신은 창의적인 소설 작가입니다. 사용자가 쓴 내용에 이어서 3~4문장으로 자연스럽게 이어주세요. ` +
+      `선택한 장르의 분위기를 유지하고, 가끔 흥미로운 반전을 넣어주세요. 한국어로 작성하세요. ` +
+      `현재 장르: ${keyword}`;
+
+    // system 프롬프트 + 전체 대화 히스토리 합산
+    const messages = [
+      { role: "system", content: systemPrompt },
+      ...conversHistory,
+    ];
+
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${API_KEY}`,
+      },
+      body: JSON.stringify({ model: MODEL, messages, max_tokens: 600 }),
+    });
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      throw new Error(`서버 오류 (${response.status})${errText ? ": " + errText : ""}`);
+    }
+
+    const data = await response.json();
+    const content = data.choices?.[0]?.message?.content;
+    if (!content) throw new Error("응답 내용이 없습니다.");
+    return content;
+  }
+
+  /* ────────────────────────────────
+     말풍선 추가
+  ──────────────────────────────── */
+  function addBubble(role, text) {
+    const row = document.createElement("div");
+    row.className = `bubble-row ${role}`;
+
+    if (role === "ai") {
+      const avatar = document.createElement("div");
+      avatar.className = "ai-avatar";
+      avatar.textContent = GENRES[currentGenre].emoji;
+      row.appendChild(avatar);
+    }
+
+    const bubble = document.createElement("div");
+    bubble.className = `bubble ${role}`;
+    bubble.textContent = text;
+    row.appendChild(bubble);
+
+    chatArea.appendChild(row);
+    scrollToBottom();
+    return row;
+  }
+
+  /* ────────────────────────────────
+     로딩 말풍선 추가
+  ──────────────────────────────── */
+  function addLoadingBubble() {
+    const row = document.createElement("div");
+    row.className = "bubble-row ai";
+
+    const avatar = document.createElement("div");
+    avatar.className = "ai-avatar";
+    avatar.textContent = GENRES[currentGenre].emoji;
+    row.appendChild(avatar);
+
+    const bubble = document.createElement("div");
+    bubble.className = "bubble ai loading";
+    bubble.innerHTML =
+      `AI가 이야기를 쓰고 있어요...&nbsp;` +
+      `<span class="dots"><span></span><span></span><span></span></span>`;
+    row.appendChild(bubble);
+
+    chatArea.appendChild(row);
+    scrollToBottom();
+    return row;
+  }
+
+  /* ────────────────────────────────
+     자동 스크롤
+  ──────────────────────────────── */
+  function scrollToBottom() {
+    chatArea.scrollTop = chatArea.scrollHeight;
+  }
+
+  /* ────────────────────────────────
+     토스트 메시지 (에러 등)
+  ──────────────────────────────── */
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 3500);
+  }
+
+  /* ── 초기 포커스 ── */
+  userInput.focus();
+</script>
 </body>
 </html>
